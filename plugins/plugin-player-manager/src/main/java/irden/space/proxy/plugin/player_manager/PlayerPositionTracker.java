@@ -7,6 +7,7 @@ import irden.space.proxy.plugin.api.annotations.OnDisconnected;
 import irden.space.proxy.plugin.api.annotations.PacketHandler;
 import irden.space.proxy.plugin.command_handler.entity_message.EntityMessageService;
 import irden.space.proxy.plugin.player_manager.api.PlayerManagerApi;
+import irden.space.proxy.plugin.player_manager.events.PlayerMovedEvent;
 import irden.space.proxy.plugin.player_manager.model.Player;
 import irden.space.proxy.plugin.player_manager.model.player_position.*;
 import irden.space.proxy.protocol.codec.variant.IntVariantValue;
@@ -30,9 +31,11 @@ import irden.space.proxy.protocol.payload.packet.world_start.WorldStart;
 import irden.space.proxy.protocol.util.MapVariantUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -42,8 +45,10 @@ import java.util.concurrent.ConcurrentHashMap;
 @RequiredArgsConstructor
 public class PlayerPositionTracker {
     private static final Map<String, PlayerPosition> playerPositionMap = new ConcurrentHashMap<>();
+    private static final Map<String, String> playerUuids = new ConcurrentHashMap<>();
     private final PlayerManagerApi playerManagerApi;
     private final EntityMessageService entityMessageService;
+    private final ApplicationEventPublisher eventPublisher;
 
     @PacketHandler(value = PacketType.PLAYER_WARP_RESULT, direction = PacketDirection.TO_CLIENT)
     public PacketDecision onPlayerWarpResult(PacketInterceptionContext ctx) {
@@ -118,11 +123,15 @@ public class PlayerPositionTracker {
         Player player = maybePlayer.get();
         PlayerPosition position = positionOf(ctx.session().sessionId(), player);
 
+        PlayerLocation fromWorld = position.getPreviousLocation();
+        Float fromX = position.getX();
+        Float fromY = position.getY();
         StarVec2F playerStart = worldStart.playerStart();
         position.setX(playerStart.x());
         position.setY(playerStart.y());
 
         readCelestialWorld(worldStart.templateData()).ifPresent(position::setCurrentLocation);
+        publish(PlayerMovedEvent.Kind.WORLD_STARTED, ctx.session().sessionId(), fromWorld, fromX, fromY, position);
 
         return PacketDecision.forward();
     }
@@ -167,11 +176,18 @@ public class PlayerPositionTracker {
             return PacketDecision.forward();
         }
 
+        Float fromX = position.getX();
+        Float fromY = position.getY();
+
         if (playerNetState.movementController().xPosition() != null) {
             position.setX(playerNetState.movementController().xPosition());
         }
         if (playerNetState.movementController().yPosition() != null) {
             position.setY(playerNetState.movementController().yPosition());
+        }
+
+        if (!Objects.equals(fromX, position.getX()) || !Objects.equals(fromY, position.getY())) {
+            publish(PlayerMovedEvent.Kind.MOVED, ctx.session().sessionId(), position.getCurrentLocation(), fromX, fromY, position);
         }
 
         return PacketDecision.forward();
@@ -201,10 +217,38 @@ public class PlayerPositionTracker {
 
     @OnDisconnected
     public void onDisconnectingSession(PluginSessionContext session) {
-        playerPositionMap.remove(session.sessionId());
+        PlayerPosition position = playerPositionMap.remove(session.sessionId());
+
+        if (position != null) {
+            publish(PlayerMovedEvent.Kind.LEFT, session.sessionId(), position.getCurrentLocation(), position.getX(), position.getY(), position);
+        }
+
+        playerUuids.remove(session.sessionId());
     }
 
     private PlayerPosition positionOf(String sessionId, Player player) {
+        if (player.uuid() != null) {
+            playerUuids.put(sessionId, player.uuid().toString());
+        }
+
         return playerPositionMap.computeIfAbsent(sessionId, k -> player.position());
+    }
+
+    private void publish(PlayerMovedEvent.Kind kind, String sessionId, PlayerLocation fromWorld, Float fromX, Float fromY, PlayerPosition position) {
+        try {
+            eventPublisher.publishEvent(new PlayerMovedEvent(
+                    kind,
+                    sessionId,
+                    playerUuids.get(sessionId),
+                    fromWorld,
+                    fromX,
+                    fromY,
+                    position.getCurrentLocation(),
+                    position.getX(),
+                    position.getY()
+            ));
+        } catch (RuntimeException exception) {
+            log.warn("Player movement listener failed for session {}", sessionId, exception);
+        }
     }
 }
