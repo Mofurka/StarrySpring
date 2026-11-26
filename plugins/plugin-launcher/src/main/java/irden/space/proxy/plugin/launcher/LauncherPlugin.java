@@ -11,7 +11,7 @@ import org.springframework.stereotype.Component;
         name = "Launcher",
         version = "1.0.0",
         author = "https://github.com/Mofurka",
-        description = "Launcher integration. Bearer-token REST authentication (stub validation)."
+        description = "Launcher integration: OpenStarbound version, mods distribution, bearer-token REST authentication (stub validation)."
 )
 @Component
 @EnableConfigurationProperties(LauncherConfig.class)

@@ -17,4 +17,17 @@ public class RestRoutes {
     }
 
 
+    @UtilityClass
+    public static final class ModsV1 {
+        private static final String ROOT = "/mods";
+        public static final String PRIVATE = V1 + ROOT;
+        public static final String PUBLIC = V1 + PUB + ROOT;
+
+        public static final String CHANNEL = "channel";
+        public static final String CHANNEL_PATH = "/{" + CHANNEL + "}";
+        public static final String FILE_NAME = "fileName";
+        public static final String FILE_PATH = CHANNEL_PATH + "/{" + FILE_NAME + "}";
+    }
+
+
 }

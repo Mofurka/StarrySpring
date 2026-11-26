@@ -1,3 +1,7 @@
 launcher:
   enabled: true
   bearer-token: ""
+  mods:
+    path: config/plugins/launcher/mods
+    beta-path: config/plugins/launcher/mods-test
+    index-ttl: 15s
