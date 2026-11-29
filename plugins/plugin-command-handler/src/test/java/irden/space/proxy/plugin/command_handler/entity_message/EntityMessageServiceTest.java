@@ -153,6 +153,76 @@ class EntityMessageServiceTest {
         assertTrue(future.isCompletedExceptionally());
     }
 
+    @Test
+    void messagesWaitUntilPlayerEntersWorld() throws InterruptedException {
+        var session = new RecordingSessionContext();
+        service.worldLeft(session.sessionId());
+        send(session, "first");
+        send(session, "second");
+        assertNull(session.sent.poll(200, TimeUnit.MILLISECONDS), "nothing may be sent outside of a world");
+
+        service.worldEntered(session.sessionId());
+
+        assertEquals("first", packet(session.awaitSent()).message());
+        assertEquals("second", packet(session.awaitSent()).message());
+    }
+
+    @Test
+    void worldStopHoldsMessagesUntilNextWorld() throws InterruptedException {
+        var session = new RecordingSessionContext();
+        send(session, "before-warp");
+        assertEquals("before-warp", packet(session.awaitSent()).message());
+
+        service.worldLeft(session.sessionId());
+        send(session, "during-warp");
+        assertNull(session.sent.poll(200, TimeUnit.MILLISECONDS), "message must wait for the next world");
+
+        service.worldEntered(session.sessionId());
+        assertEquals("during-warp", packet(session.awaitSent()).message());
+
+        send(session, "after-warp");
+        assertEquals("after-warp", packet(session.awaitSent()).message());
+    }
+
+    @Test
+    void waitingForWorldDoesNotCountTowardsResponseTimeout() throws InterruptedException {
+        var session = new RecordingSessionContext();
+        service.worldLeft(session.sessionId());
+
+        CompletableFuture<VariantValue> future = service.send(
+                session, new EntityIdTarget(1), "slow-loading", new VariantValue[0], 0, Duration.ofMillis(100));
+        Thread.sleep(300);
+        assertFalse(future.isDone(), "loading screen time must not eat the response timeout");
+
+        service.worldEntered(session.sessionId());
+        assertEquals("slow-loading", packet(session.awaitSent()).message());
+
+        ExecutionException failure = assertThrows(ExecutionException.class, () -> future.get(5, TimeUnit.SECONDS));
+        assertInstanceOf(EntityMessageTimeoutException.class, failure.getCause());
+    }
+
+    @Test
+    void closedSessionFailsMessagesWaitingForWorld() throws InterruptedException {
+        var session = new RecordingSessionContext();
+        service.worldLeft(session.sessionId());
+        CompletableFuture<VariantValue> waiting = send(session, "waiting");
+
+        service.purgeSession(session.sessionId());
+
+        ExecutionException failure = assertThrows(ExecutionException.class, () -> waiting.get(5, TimeUnit.SECONDS));
+        assertInstanceOf(EntityMessageSessionClosedException.class, failure.getCause());
+
+        service.worldEntered(session.sessionId());
+        assertNull(session.sent.poll(200, TimeUnit.MILLISECONDS), "message of a closed session must not be written");
+    }
+
+    @Test
+    void unknownSessionIsTreatedAsInWorld() throws InterruptedException {
+        var session = new RecordingSessionContext("connected-before-plugin-load");
+        send(session, "update");
+        assertEquals("update", packet(session.awaitSent()).message());
+    }
+
     private CompletableFuture<VariantValue> send(RecordingSessionContext session, String message) {
         return service.sendToEntity(session, 1, message);
     }

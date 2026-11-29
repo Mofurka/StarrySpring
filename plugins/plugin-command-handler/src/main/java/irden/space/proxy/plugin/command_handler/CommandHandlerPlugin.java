@@ -67,6 +67,11 @@ public class CommandHandlerPlugin implements ProxyPlugin {
             return PacketDecision.forward();
         }
 
+        boolean hidden = registeredCommand.root().isHidden();
+        if (hidden && !hasRequiredPermissions(context.session(), List.of(registeredCommand.root()))) {
+            return PacketDecision.forward();
+        }
+
         CommandArgumentContext argumentContext = new CommandArgumentContext(
                 context,
                 registeredCommand.name(),
@@ -76,11 +81,19 @@ public class CommandHandlerPlugin implements ProxyPlugin {
                 Map.of()
         );
 
-        log.info(
-                "Executing command '/{}' from plugin '{}'",
-                registeredCommand.name(),
-                registeredCommand.ownerPluginId()
-        );
+        if (hidden) {
+            log.debug(
+                    "Executing command '/{}' from plugin '{}'",
+                    registeredCommand.name(),
+                    registeredCommand.ownerPluginId()
+            );
+        } else {
+            log.info(
+                    "Executing command '/{}' from plugin '{}'",
+                    registeredCommand.name(),
+                    registeredCommand.ownerPluginId()
+            );
+        }
 
 
         Thread.ofVirtual()

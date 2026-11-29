@@ -3,6 +3,7 @@ package irden.space.proxy.plugin.command_handler.entity_message;
 import irden.space.proxy.plugin.api.PacketDecision;
 import irden.space.proxy.plugin.api.PacketInterceptionContext;
 import irden.space.proxy.plugin.api.PluginSessionContext;
+import irden.space.proxy.plugin.api.annotations.OnConnectionSuccess;
 import irden.space.proxy.plugin.api.annotations.OnDisconnected;
 import irden.space.proxy.plugin.api.annotations.PacketHandler;
 import irden.space.proxy.protocol.codec.variant.VariantValue;
@@ -119,6 +120,27 @@ public class EntityMessageInterceptor implements DisposableBean {
 
         boolean ours = entityMessageService.complete(response.uuid(), response.response());
         return ours ? PacketDecision.cancel() : PacketDecision.forward();
+    }
+
+
+    @OnConnectionSuccess
+    @SuppressWarnings("unused")
+    public void onConnectionSuccess(PluginSessionContext session) {
+        entityMessageService.worldLeft(session.sessionId());
+    }
+
+    @PacketHandler(value = PacketType.WORLD_STOP, direction = PacketDirection.TO_CLIENT)
+    @SuppressWarnings("unused")
+    public PacketDecision onWorldStop(PacketInterceptionContext context) {
+        entityMessageService.worldLeft(context.session().sessionId());
+        return PacketDecision.forward();
+    }
+
+    @PacketHandler(value = PacketType.WORLD_START_ACKNOWLEDGE, direction = PacketDirection.TO_SERVER)
+    @SuppressWarnings("unused")
+    public PacketDecision onWorldStartAcknowledge(PacketInterceptionContext context) {
+        entityMessageService.worldEntered(context.session().sessionId());
+        return PacketDecision.forward();
     }
 
     @OnDisconnected

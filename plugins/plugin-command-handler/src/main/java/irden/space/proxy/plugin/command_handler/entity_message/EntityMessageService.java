@@ -30,6 +30,8 @@ public class EntityMessageService implements DisposableBean {
 
     public static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(30);
 
+    public static final Duration MAX_WAIT_FOR_WORLD = Duration.ofMinutes(5);
+
     private final Map<StarUuid, PendingRequest> pending = new ConcurrentHashMap<>();
 
     private final Map<String, SessionOutbox> outboxes = new ConcurrentHashMap<>();
@@ -84,24 +86,13 @@ public class EntityMessageService implements DisposableBean {
     ) {
         StarUuid uuid = StarUuid.fromJavaUuid(UUID.randomUUID());
         CompletableFuture<VariantValue> future = new CompletableFuture<>();
-
-        ScheduledFuture<?> timeoutTask;
-        try {
-            timeoutTask = scheduler.schedule(
-                    () -> timeout(uuid, message, timeout),
-                    timeout.toMillis(),
-                    TimeUnit.MILLISECONDS
-            );
-        } catch (RejectedExecutionException e) {
-            return CompletableFuture.failedFuture(e);
-        }
-
-        pending.put(uuid, new PendingRequest(session.sessionId(), message, future, timeoutTask));
+        PendingRequest request = new PendingRequest(session.sessionId(), message, future, timeout);
+        pending.put(uuid, request);
 
         EntityMessage packet = new EntityMessage(
                 target, message, args == null ? new VariantValue[0] : args, uuid, fromConnection);
         try {
-            enqueue(session.sessionId(), () -> write(session, uuid, packet));
+            enqueue(new Outgoing(uuid, request, session, packet));
         } catch (RejectedExecutionException e) {
             fail(uuid, e);
         }
@@ -116,7 +107,7 @@ public class EntityMessageService implements DisposableBean {
             return false; // не наш запрос - пусть идёт своим путём
         }
 
-        request.timeoutTask().cancel(false);
+        request.cancelTimeout();
 
         completeAsync(() -> {
             switch (value) {
@@ -129,6 +120,51 @@ public class EntityMessageService implements DisposableBean {
         return true;
     }
 
+    void worldLeft(String sessionId) {
+        outboxes.compute(sessionId, (id, current) -> {
+            SessionOutbox target = current != null ? current : new SessionOutbox(id);
+            if (target.inWorld) {
+                target.inWorld = false;
+                for (Outgoing item : target.writes) {
+                    rearm(item, true);
+                }
+            }
+            return target;
+        });
+    }
+
+    void worldEntered(String sessionId) {
+        boolean[] startDrain = new boolean[1];
+
+        SessionOutbox outbox = outboxes.compute(sessionId, (id, current) -> {
+            if (current == null) {
+                return null;
+            }
+            if (!current.inWorld) {
+                current.inWorld = true;
+                for (Outgoing item : current.writes) {
+                    rearm(item, false);
+                }
+            }
+            if (current.writes.isEmpty()) {
+                return current.draining ? current : null;
+            }
+            if (!current.draining) {
+                current.draining = true;
+                startDrain[0] = true;
+            }
+            return current;
+        });
+
+        if (startDrain[0]) {
+            try {
+                startDrain(outbox);
+            } catch (RejectedExecutionException e) {
+                log.debug("EntityMessage service is stopped, dropping queued messages of session {}", sessionId);
+            }
+        }
+    }
+
     void purgeSession(String sessionId) {
         outboxes.remove(sessionId);
 
@@ -137,7 +173,7 @@ public class EntityMessageService implements DisposableBean {
             if (!request.sessionId().equals(sessionId)) {
                 return false;
             }
-            request.timeoutTask().cancel(false);
+            request.cancelTimeout();
             completeAsync(() -> request.future().completeExceptionally(
                     new EntityMessageSessionClosedException(request.message(), "session closed")));
             return true;
@@ -159,15 +195,38 @@ public class EntityMessageService implements DisposableBean {
         completeAsync(() -> request.future().completeExceptionally(new EntityMessageTimeoutException(message, timeout)));
     }
 
-    private void write(PluginSessionContext session, StarUuid uuid, EntityMessage packet) {
-        if (!pending.containsKey(uuid)) {
+    private void arm(Outgoing item, boolean waitingForWorld) {
+        PendingRequest request = item.request();
+        Duration limit = waitingForWorld && MAX_WAIT_FOR_WORLD.compareTo(request.timeout()) > 0
+                ? MAX_WAIT_FOR_WORLD
+                : request.timeout();
+        ScheduledFuture<?> task = scheduler.schedule(
+                () -> timeout(item.uuid(), request.message(), limit),
+                limit.toMillis(),
+                TimeUnit.MILLISECONDS
+        );
+        request.replaceTimeout(task);
+    }
+
+    private void rearm(Outgoing item, boolean waitingForWorld) {
+        if (!pending.containsKey(item.uuid())) {
+            return;
+        }
+        try {
+            arm(item, waitingForWorld);
+        } catch (RejectedExecutionException ignored) {
+        }
+    }
+
+    private void write(Outgoing item) {
+        if (!pending.containsKey(item.uuid())) {
             return;
         }
 
         try {
-            session.sendToClient(PacketType.ENTITY_MESSAGE, packet);
+            item.session().sendToClient(PacketType.ENTITY_MESSAGE, item.packet());
         } catch (RuntimeException e) {
-            fail(uuid, e);
+            fail(item.uuid(), e);
         }
     }
 
@@ -176,7 +235,7 @@ public class EntityMessageService implements DisposableBean {
         if (request == null) {
             return;
         }
-        request.timeoutTask().cancel(false);
+        request.cancelTimeout();
         completeAsync(() -> request.future().completeExceptionally(failure));
     }
 
@@ -188,13 +247,15 @@ public class EntityMessageService implements DisposableBean {
         }
     }
 
-    private void enqueue(String sessionId, Runnable write) {
+    private void enqueue(Outgoing item) {
         boolean[] startDrain = new boolean[1];
+        String sessionId = item.request().sessionId();
 
         SessionOutbox outbox = outboxes.compute(sessionId, (id, current) -> {
             SessionOutbox target = current != null ? current : new SessionOutbox(id);
-            target.writes.add(write);
-            if (!target.draining) {
+            arm(item, !target.inWorld);
+            target.writes.add(item);
+            if (target.inWorld && !target.draining) {
                 target.draining = true;
                 startDrain[0] = true;
             }
@@ -202,49 +263,110 @@ public class EntityMessageService implements DisposableBean {
         });
 
         if (startDrain[0]) {
-            try {
-                executor.execute(outbox::drain);
-            } catch (RejectedExecutionException e) {
-                outboxes.remove(sessionId, outbox);
-                throw e;
+            startDrain(outbox);
+        }
+    }
+
+    private void startDrain(SessionOutbox outbox) {
+        try {
+            executor.execute(outbox::drain);
+        } catch (RejectedExecutionException e) {
+            outboxes.remove(outbox.sessionId, outbox);
+            throw e;
+        }
+    }
+
+    private record Outgoing(
+            StarUuid uuid,
+            PendingRequest request,
+            PluginSessionContext session,
+            EntityMessage packet
+    ) {
+    }
+
+    private static final class PendingRequest {
+        private final String sessionId;
+        private final String message;
+        private final CompletableFuture<VariantValue> future;
+        private final Duration timeout;
+        private ScheduledFuture<?> timeoutTask;
+        private boolean finished;
+
+        private PendingRequest(String sessionId, String message, CompletableFuture<VariantValue> future, Duration timeout) {
+            this.sessionId = sessionId;
+            this.message = message;
+            this.future = future;
+            this.timeout = timeout;
+        }
+
+        String sessionId() {
+            return sessionId;
+        }
+
+        String message() {
+            return message;
+        }
+
+        CompletableFuture<VariantValue> future() {
+            return future;
+        }
+
+        Duration timeout() {
+            return timeout;
+        }
+
+        synchronized void replaceTimeout(ScheduledFuture<?> task) {
+            if (timeoutTask != null) {
+                timeoutTask.cancel(false);
+            }
+            if (finished) {
+                task.cancel(false);
+            }
+            timeoutTask = task;
+        }
+
+        synchronized void cancelTimeout() {
+            finished = true;
+            if (timeoutTask != null) {
+                timeoutTask.cancel(false);
             }
         }
     }
 
-    private record PendingRequest(
-            String sessionId,
-            String message,
-            CompletableFuture<VariantValue> future,
-            ScheduledFuture<?> timeoutTask
-    ) {
-    }
-
     private final class SessionOutbox {
         private final String sessionId;
-        private final Queue<Runnable> writes = new ArrayDeque<>();
+        private final Queue<Outgoing> writes = new ArrayDeque<>();
         private boolean draining;
+        private boolean inWorld = true;
 
         private SessionOutbox(String sessionId) {
             this.sessionId = sessionId;
         }
 
         private void drain() {
-            Runnable write;
-            while ((write = next()) != null) {
-                write.run();
+            Outgoing item;
+            while ((item = next()) != null) {
+                write(item);
             }
         }
 
-        private Runnable next() {
-            Runnable[] next = new Runnable[1];
+        private Outgoing next() {
+            Outgoing[] next = new Outgoing[1];
 
             outboxes.compute(sessionId, (ignored, current) -> {
+                if (current != this) {
+                    return current;
+                }
+                if (!inWorld) {
+                    draining = false;
+                    return current;
+                }
                 next[0] = writes.poll();
                 if (next[0] != null) {
                     return current;
                 }
                 draining = false;
-                return current == this ? null : current;
+                return null;
             });
 
             return next[0];

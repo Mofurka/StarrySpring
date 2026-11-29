@@ -29,6 +29,11 @@ public interface CommandNode {
         return !requiredPermissions().isEmpty();
     }
 
+
+    default boolean isHidden() {
+        return surfaces().contains(CommandSurface.NONE);
+    }
+
     default boolean isExportedTo(CommandSurface surface) {
         Set<CommandSurface> surfaces = surfaces();
         return surfaces.isEmpty() || surfaces.contains(surface);

@@ -62,8 +62,10 @@ public class SccCommandAutocomplete {
             return;
         }
 
+        PermissionView permissions = session.permissions();
+
         RegisteredCommand command = findCommand(commandName);
-        if (command == null) {
+        if (command == null || !hasAccess(command.root(), permissions)) {
             return;
         }
 
@@ -77,8 +79,6 @@ public class SccCommandAutocomplete {
 
         String focused = focusedToken == null ? "" : focusedToken.value();
         String prefix = focusedToken == null ? text : text.substring(0, focusedToken.start());
-
-        PermissionView permissions = session.permissions();
 
         CommandNode current = command.root();
         List<CommandHandlerPlugin.ResolvedArgument> priorArguments = new ArrayList<>();
