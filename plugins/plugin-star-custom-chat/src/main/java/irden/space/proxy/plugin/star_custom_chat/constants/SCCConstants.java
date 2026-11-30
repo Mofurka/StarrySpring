@@ -8,4 +8,7 @@ public class SCCConstants {
     public static final String SEND_PROXY_MESSAGE = "sendProxyMessage";
     public static final String IRDEN_CUSTOM_CHAT = "irdencustomchat";
 
+
+    public static final String ORIGINAL_MESSAGE_METADATA = "sccOriginalMessage";
+
 }

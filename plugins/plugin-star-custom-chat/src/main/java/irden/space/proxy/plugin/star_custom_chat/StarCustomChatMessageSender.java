@@ -5,11 +5,14 @@ import irden.space.proxy.plugin.player_manager.api.PlayerManagerApi;
 import irden.space.proxy.plugin.player_manager.model.Player;
 import irden.space.proxy.plugin.star_custom_chat.constants.ChatMode;
 import irden.space.proxy.plugin.star_custom_chat.constants.SCCConstants;
+import irden.space.proxy.protocol.codec.variant.MapVariantValue;
+import irden.space.proxy.protocol.codec.variant.VariantValue;
 import irden.space.proxy.protocol.codec.variant.Variants;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 @Service
@@ -68,19 +71,44 @@ public class StarCustomChatMessageSender {
         entityMessageService.sendToEntity(target.sessionContext(),
                 target.entityId(),
                 SCCConstants.SCC_ADD_MESSAGE,
-                Variants.mapOf(
-                        Map.of(
-                                "connection", messageData.connectionId(),
-                                "mode", messageData.chatMode(),
-                                "nickname", messageData.nickname(),
-                                "text", messageData.message(),
-                                "proximityRadius", messageData.proximityRadius()
-                        )
-                )
+                payload(messageData)
         );
     }
 
+    /**
+     * Тело scc_add_message: исходные поля сообщения (если есть) + известные прокси поля поверх них.
+     * Так сохраняются язык (data.SCCRPLanguageCode/Name), uuid, portrait и всё, что добавят моды.
+     */
+    static MapVariantValue payload(MessageData messageData) {
+        Map<String, Object> fields = new LinkedHashMap<>(messageData.passthrough());
+        putIfPresent(fields, "connection", messageData.connectionId());
+        putIfPresent(fields, "mode", messageData.chatMode());
+        putIfPresent(fields, "nickname", messageData.nickname());
+        putIfPresent(fields, "text", messageData.message());
+        putIfPresent(fields, "proximityRadius", messageData.proximityRadius());
+        return Variants.mapOf(fields);
+    }
+
+    private static void putIfPresent(Map<String, Object> fields, String key, Object value) {
+        if (value != null) {
+            fields.put(key, value);
+        }
+    }
+
+    /**
+     * @param passthrough исходные поля сообщения SCC, которые нужно отдать клиенту как есть;
+     *                    известные поля из этой записи их перекрывают
+     */
     public record MessageData(Integer connectionId, String nickname, String message, String chatMode,
-                              Integer proximityRadius) {
+                              Integer proximityRadius, Map<String, VariantValue> passthrough) {
+
+        public MessageData {
+            passthrough = passthrough == null ? Map.of() : passthrough;
+        }
+
+        public MessageData(Integer connectionId, String nickname, String message, String chatMode,
+                           Integer proximityRadius) {
+            this(connectionId, nickname, message, chatMode, proximityRadius, Map.of());
+        }
     }
 }

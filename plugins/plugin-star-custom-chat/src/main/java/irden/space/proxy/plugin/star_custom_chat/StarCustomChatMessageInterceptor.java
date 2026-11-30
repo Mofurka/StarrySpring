@@ -13,6 +13,7 @@ import irden.space.proxy.plugin.star_custom_chat.model.IrdenCustomChatProximityD
 import irden.space.proxy.plugin.star_custom_chat.model.IrdenCustomChatSH;
 import irden.space.proxy.plugin.star_custom_chat.model.StarCustomChatEntityMessage;
 import irden.space.proxy.plugin.utils.messages.MessageUtils;
+import irden.space.proxy.protocol.codec.variant.MapVariantValue;
 import irden.space.proxy.protocol.codec.variant.VariantValue;
 import irden.space.proxy.protocol.packet.PacketDirection;
 import irden.space.proxy.protocol.packet.PacketType;
@@ -28,6 +29,9 @@ import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 
@@ -82,9 +86,11 @@ public class StarCustomChatMessageInterceptor {
                     return PacketDecision.cancel();
                 }
                 if (customChat.data() instanceof IrdenCustomChatProximityData proximityData) {
-                    chatMessageEvent = new ChatMessageEvent(player, proximityData.getMode().toString(), proximityData.getText(), Map.of("proximityRadius", proximityData.getProximityRadius()));
+                    chatMessageEvent = new ChatMessageEvent(player, proximityData.getMode().toString(), proximityData.getText(),
+                            metadata(payload, "proximityRadius", proximityData.getProximityRadius()));
                 } else if (customChat.data() instanceof IrdenCustomChatFightData fightData) {
-                    chatMessageEvent = new ChatMessageEvent(player, fightData.getMode().toString(), fightData.getText(), Map.of("fightName", fightData.getFight()));
+                    chatMessageEvent = new ChatMessageEvent(player, fightData.getMode().toString(), fightData.getText(),
+                            metadata(payload, "fightName", fightData.getFight()));
                 }
                 if (chatMessageEvent != null) {
                     eventPublisher.publishEvent(chatMessageEvent);
@@ -102,6 +108,24 @@ public class StarCustomChatMessageInterceptor {
         }
 
         return PacketDecision.forward();
+    }
+
+    /**
+     * Метаданные события: известное поле (если задано) и исходный объект сообщения целиком,
+     * чтобы получатели события могли переслать его без потери неизвестных прокси полей.
+     */
+    private static Map<String, Object> metadata(VariantValue stagehandPayload, String key, Object value) {
+        Map<String, Object> metadata = new HashMap<>();
+        if (value != null) {
+            metadata.put(key, value);
+        }
+        if (stagehandPayload instanceof MapVariantValue payloadMap) {
+            Map<String, VariantValue> original = MapVariantUtils.getMap(payloadMap, "data");
+            if (original != null) {
+                metadata.put(SCCConstants.ORIGINAL_MESSAGE_METADATA, Collections.unmodifiableMap(new LinkedHashMap<>(original)));
+            }
+        }
+        return metadata;
     }
 
 
