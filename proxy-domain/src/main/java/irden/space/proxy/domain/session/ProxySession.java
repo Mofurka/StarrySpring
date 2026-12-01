@@ -17,14 +17,17 @@ public final class ProxySession {
     private volatile SessionTransportMode upstreamCompression;
     private volatile int openProtocolVersion;
 
-    private volatile long lastActivityAt;
+    private volatile long lastClientActivityAt;
+    private volatile long lastUpstreamActivityAt;
 
 
     public ProxySession(ProxySessionId id, String clientIp) {
         this.id = Objects.requireNonNull(id, "Session ID cannot be null");
         this.clientIp = Objects.requireNonNull(clientIp, "Client IP cannot be null");
         this.state = SessionState.NEW;
-        this.lastActivityAt = System.nanoTime();
+        long now = System.nanoTime();
+        this.lastClientActivityAt = now;
+        this.lastUpstreamActivityAt = now;
         this.clientCompression = SessionTransportMode.PLAIN;
         this.upstreamCompression = SessionTransportMode.PLAIN;
         this.openProtocolVersion = UNSET_OPEN_PROTOCOL_VERSION;
@@ -74,12 +77,33 @@ public final class ProxySession {
         return openProtocolVersion;
     }
 
-    public void recordActivity() {
-        this.lastActivityAt = System.nanoTime();
+
+    public void recordClientActivity() {
+        this.lastClientActivityAt = System.nanoTime();
     }
 
+
+    public void recordUpstreamActivity() {
+        this.lastUpstreamActivityAt = System.nanoTime();
+    }
+
+
+    public long clientIdleMillis() {
+        return millisSince(lastClientActivityAt);
+    }
+
+
+    public long upstreamIdleMillis() {
+        return millisSince(lastUpstreamActivityAt);
+    }
+
+
     public long idleMillis() {
-        return (System.nanoTime() - lastActivityAt) / 1_000_000L;
+        return Math.min(clientIdleMillis(), upstreamIdleMillis());
+    }
+
+    private static long millisSince(long timestampNanos) {
+        return (System.nanoTime() - timestampNanos) / 1_000_000L;
     }
 
     private void ensureNotDisconnected() {

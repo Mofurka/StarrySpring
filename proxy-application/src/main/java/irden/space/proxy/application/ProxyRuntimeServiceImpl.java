@@ -18,11 +18,14 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
+import jdk.net.ExtendedSocketOptions;
+
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketException;
+import java.net.SocketOption;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -293,6 +296,37 @@ public class ProxyRuntimeServiceImpl implements ProxyRuntimeService {
 
     private void configureSocket(Socket socket) throws SocketException {
         socket.setSoTimeout(SESSION_SOCKET_TIMEOUT_MILLIS);
+        configureKeepAlive(socket);
+    }
+
+
+    private void configureKeepAlive(Socket socket) {
+        if (!properties.isTcpKeepAlive()) {
+            return;
+        }
+
+        try {
+            socket.setKeepAlive(true);
+        } catch (SocketException e) {
+            log.debug("Failed to enable SO_KEEPALIVE: {}", e.getMessage());
+            return;
+        }
+
+        applyKeepAliveOption(socket, ExtendedSocketOptions.TCP_KEEPIDLE, properties.getTcpKeepAliveIdleSeconds());
+        applyKeepAliveOption(socket, ExtendedSocketOptions.TCP_KEEPINTERVAL, properties.getTcpKeepAliveIntervalSeconds());
+        applyKeepAliveOption(socket, ExtendedSocketOptions.TCP_KEEPCOUNT, properties.getTcpKeepAliveProbes());
+    }
+
+    private void applyKeepAliveOption(Socket socket, SocketOption<Integer> option, int value) {
+        if (value <= 0 || !socket.supportedOptions().contains(option)) {
+            return;
+        }
+
+        try {
+            socket.setOption(option, value);
+        } catch (Exception e) {
+            log.debug("Socket option {} was rejected by the platform: {}", option.name(), e.getMessage());
+        }
     }
 
     private void closeQuietly(Socket socket, String side, Socket clientSocket) {

@@ -30,6 +30,13 @@ proxy:
 
   max-packet-payload-bytes: 33554432
 
+  session-idle-timeout-millis: 15000
+
+  tcp-keep-alive: true
+  tcp-keep-alive-idle-seconds: 30
+  tcp-keep-alive-interval-seconds: 10
+  tcp-keep-alive-probes: 3
+
 assets:
   store:
     enabled: false

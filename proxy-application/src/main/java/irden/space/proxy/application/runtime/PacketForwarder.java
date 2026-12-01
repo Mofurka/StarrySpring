@@ -122,7 +122,7 @@ public class PacketForwarder implements Runnable {
                     continue;
                 }
 
-                session.recordActivity();
+                recordActivity(packetDirection);
 
                 int openProtocolVersion = session.resolveOpenProtocolVersion();
                 PacketInspectionResult inspection = inspectPacket(envelope, packetDirection, openProtocolVersion);
@@ -184,6 +184,14 @@ public class PacketForwarder implements Runnable {
     }
 
 
+    private void recordActivity(PacketDirection direction) {
+        if (direction == PacketDirection.TO_SERVER) {
+            session.recordClientActivity();
+        } else {
+            session.recordUpstreamActivity();
+        }
+    }
+
     private boolean isSessionStalled() {
         if (idleTimeoutMillis <= 0 || upstreamSocket == null) {
             return false;
@@ -195,10 +203,12 @@ public class PacketForwarder implements Runnable {
         }
 
         log.warn(
-                "[{}] session {} is silent in both directions for {} ms, closing it",
+                "[{}] session {} is silent in both directions for {} ms (client idle {} ms, upstream idle {} ms), closing it",
                 packetDirection,
                 session.getId(),
-                idleMillis
+                idleMillis,
+                session.clientIdleMillis(),
+                session.upstreamIdleMillis()
         );
 
         context.closeSockets();

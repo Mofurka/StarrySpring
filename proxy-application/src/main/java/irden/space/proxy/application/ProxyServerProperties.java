@@ -15,6 +15,11 @@ public class ProxyServerProperties {
 
     private long sessionIdleTimeoutMillis = 15_000;
 
+    private boolean tcpKeepAlive = true;
+    private int tcpKeepAliveIdleSeconds = 30;
+    private int tcpKeepAliveIntervalSeconds = 10;
+    private int tcpKeepAliveProbes = 3;
+
 
     private int maxPacketPayloadBytes = RuntimePacketReader.DEFAULT_MAX_PAYLOAD_SIZE_BYTES;
 
@@ -58,6 +63,38 @@ public class ProxyServerProperties {
         this.sessionIdleTimeoutMillis = sessionIdleTimeoutMillis;
     }
 
+    public boolean isTcpKeepAlive() {
+        return tcpKeepAlive;
+    }
+
+    public void setTcpKeepAlive(boolean tcpKeepAlive) {
+        this.tcpKeepAlive = tcpKeepAlive;
+    }
+
+    public int getTcpKeepAliveIdleSeconds() {
+        return tcpKeepAliveIdleSeconds;
+    }
+
+    public void setTcpKeepAliveIdleSeconds(int tcpKeepAliveIdleSeconds) {
+        this.tcpKeepAliveIdleSeconds = tcpKeepAliveIdleSeconds;
+    }
+
+    public int getTcpKeepAliveIntervalSeconds() {
+        return tcpKeepAliveIntervalSeconds;
+    }
+
+    public void setTcpKeepAliveIntervalSeconds(int tcpKeepAliveIntervalSeconds) {
+        this.tcpKeepAliveIntervalSeconds = tcpKeepAliveIntervalSeconds;
+    }
+
+    public int getTcpKeepAliveProbes() {
+        return tcpKeepAliveProbes;
+    }
+
+    public void setTcpKeepAliveProbes(int tcpKeepAliveProbes) {
+        this.tcpKeepAliveProbes = tcpKeepAliveProbes;
+    }
+
     public int getMaxPacketPayloadBytes() {
         return maxPacketPayloadBytes;
     }
@@ -74,6 +111,10 @@ public class ProxyServerProperties {
                 ", upstreamHost='" + upstreamHost + '\'' +
                 ", upstreamPort=" + upstreamPort +
                 ", sessionIdleTimeoutMillis=" + sessionIdleTimeoutMillis +
+                ", tcpKeepAlive=" + tcpKeepAlive +
+                ", tcpKeepAliveIdleSeconds=" + tcpKeepAliveIdleSeconds +
+                ", tcpKeepAliveIntervalSeconds=" + tcpKeepAliveIntervalSeconds +
+                ", tcpKeepAliveProbes=" + tcpKeepAliveProbes +
                 ", maxPacketPayloadBytes=" + maxPacketPayloadBytes +
                 '}';
     }
