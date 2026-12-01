@@ -1,0 +1,41 @@
+session-watchdog:
+  enabled: true
+
+  # Ничего не закрывать, только писать в лог, что сторож сделал бы. Для обката
+  dry-run: false
+
+  # Как часто проверять сессии.
+  sweep-interval-millis: 1000
+
+  # Мир загружен, сколько ждать тишины
+  in-world-silence-millis: 12000
+
+  # Мира нет: стартовая загрузка после CONNECT_SUCCESS или варп (WORLD_STOP -> WORLD_START_ACKNOWDGE)
+  loading-silence-millis: 60000
+
+  # От accept до CONNECT_SUCCESS: протокол, ассеты, пароль
+  handshake-silence-millis: 30000
+
+  # Сколько ещё подождать после первого подозрения, прежде чем рвать соединение
+  confirm-delay-millis: 3000
+
+  # Вход с uuid, который уже есть в залипшей сессии: закрыть старую сессию, но только если она
+  # УЖЕ превысила лимиты
+  reclaim-on-reconnect: true
+
+  # Сказать переподключающемуся игроку, что старая сессия закрыта и надо зайти снова,
+  # вместо того чтобы отдать его коннект нативу и получить сырой "Duplicate player UUID"
+  notify-reclaimed-player: true
+
+  rewrite-duplicate-uuid-message: true
+
+logging:
+  file: logs/plugins/session-watchdog.log
+  level: DEBUG
+  logger: irden.space.proxy.plugin.session_watchdog
+  additive: true
+  pattern: "%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%thread] %logger{40} - %msg%n"
+  max-file-size: 10MB
+  max-history: 7
+  total-size-cap: 1GB
+  clean-history-on-start: false

@@ -81,6 +81,11 @@
                     <artifactId>plugin-osb-detector</artifactId>
                     <version>1.0.0</version>
                 </dependency>
+                <dependency>
+                    <groupId>irden.space.plugin</groupId>
+                    <artifactId>plugin-session-watchdog</artifactId>
+                    <version>1.0.0</version>
+                </dependency>
             </dependencies>
         </profile>
     </profiles>
@@ -98,6 +103,7 @@
         <module>plugin-irden</module>
         <module>plugin-planet-protect</module>
         <module>plugin-osb-detector</module>
+        <module>plugin-session-watchdog</module>
     </modules>
 
 </project>
