@@ -27,7 +27,8 @@ public record PlayerNetState(
         Object songbook,
         MovementController movementController,
         List<StarPair<String, String>> effectEmitters,
-        EffectsAnimator effectsAnimator
+        EffectsAnimator effectsAnimator,
+        Boolean movementGuessed
         // Incompleted
 ) {
 }

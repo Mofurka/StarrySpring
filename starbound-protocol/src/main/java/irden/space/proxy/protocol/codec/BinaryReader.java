@@ -33,6 +33,34 @@ public final class BinaryReader {
         return position < data.length;
     }
 
+
+    public int position() {
+        return position;
+    }
+
+
+    public int length() {
+        return data.length;
+    }
+
+
+    public int byteAt(int index) {
+        if (index < 0 || index >= data.length) {
+            throw new IllegalStateException("Index " + index + " is out of data of " + data.length + " bytes");
+        }
+        return data[index] & 0xFF;
+    }
+
+
+    public BinaryReader at(int at) {
+        if (at < 0 || at > data.length) {
+            throw new IllegalStateException("Position " + at + " is out of data of " + data.length + " bytes");
+        }
+        BinaryReader other = new BinaryReader(data, openProtocolVersion);
+        other.position = at;
+        return other;
+    }
+
     public int readUnsignedByte() {
         if (position >= data.length) {
             throw new IllegalStateException("Unexpected end of data while reading unsigned byte");

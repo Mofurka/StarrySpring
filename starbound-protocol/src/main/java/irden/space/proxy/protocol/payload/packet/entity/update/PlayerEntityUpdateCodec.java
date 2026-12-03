@@ -41,33 +41,131 @@ public enum PlayerEntityUpdateCodec implements BinaryCodec<PlayerNetState> {
         }
 
         while (reader.hasRemaining()) {
+            int fieldStart = reader.position();
             var magicNumber = VlqUnsignedCodec.INSTANCE.readInt(reader);
             if (magicNumber <= 0) {
                 break;
             }
 
-            switch (magicNumber) {
-                case 1 -> player.state(VlqUnsignedCodec.INSTANCE.readInt(reader));
-                case 2 -> player.shifting(reader.readBoolean());
-                case 3 -> player.xMousePos(VlqCodec.INSTANCE.readInt(reader) * 0.003125f);
-                case 4 -> player.yMousePos(VlqCodec.INSTANCE.readInt(reader) * 0.003125f);
-                case 5 -> player.humanoidIdentity(HumanoidIdentityCodec.INSTANCE.read(reader));
-                case 6 -> player.damageTeam(DamageTeamCodec.INSTANCE.read(reader));
-                case 7 -> player.landed(VlqUnsignedCodec.INSTANCE.readInt(reader));
-                case 8 -> player.chatMessage(StarStringCodec.INSTANCE.read(reader));
-                case 9 -> player.newChatMessage(VlqUnsignedCodec.INSTANCE.readInt(reader));
-                case 10 -> player.emote(StarStringCodec.INSTANCE.read(reader));
-                case 11 -> player.inventory(readInventory(reader));
-                case 15 -> player.movementController(readMcontroller(reader));
-                case 16 -> player.effectEmitters(readEffectEmitter(reader));
-                case 17 -> player.effectsAnimator(readEffectsAnimator(reader));
-//      case 18 -> reader.readRemainingBytes(); // techController - not implemented yet
-                default -> {
+            if (magicNumber < MovementResync.MOVEMENT_FIELD) {
+                try {
+                    readBeforeMovement(reader, player, magicNumber);
+                } catch (RuntimeException unreadable) {
+                    MovementResync.find(reader, fieldStart + 1)
+                            .ifPresent(movement -> player.movementController(movement).movementGuessed(true));
                     return player.build();
                 }
+                continue;
+            }
+
+            try {
+                switch (magicNumber) {
+                    case 15 -> player.movementController(readMcontroller(reader));
+                    case 16 -> player.effectEmitters(readEffectEmitter(reader));
+                    case 17 -> player.effectsAnimator(readEffectsAnimator(reader));
+//          case 18 -> reader.readRemainingBytes(); // techController - not implemented yet
+                    default -> {
+                        return player.build();
+                    }
+                }
+            } catch (RuntimeException unreadable) {
+                return player.build();
             }
         }
         return player.build();
+    }
+
+
+    private void readBeforeMovement(BinaryReader reader, PlayerNetState.PlayerNetStateBuilder player, int field) {
+        switch (field) {
+            case 1 -> player.state(VlqUnsignedCodec.INSTANCE.readInt(reader));
+            case 2 -> player.shifting(reader.readBoolean());
+            case 3 -> player.xMousePos(VlqCodec.INSTANCE.readInt(reader) * 0.003125f);
+            case 4 -> player.yMousePos(VlqCodec.INSTANCE.readInt(reader) * 0.003125f);
+            case 5 -> player.humanoidIdentity(HumanoidIdentityCodec.INSTANCE.read(reader));
+            case 6 -> player.damageTeam(DamageTeamCodec.INSTANCE.read(reader));
+            case 7 -> player.landed(VlqUnsignedCodec.INSTANCE.readInt(reader));
+            case 8 -> player.chatMessage(StarStringCodec.INSTANCE.read(reader));
+            case 9 -> player.newChatMessage(VlqUnsignedCodec.INSTANCE.readInt(reader));
+            case 10 -> player.emote(StarStringCodec.INSTANCE.read(reader));
+            case 11 -> player.inventory(readInventory(reader));
+            case 12 -> skipToolUser(reader);
+            case 13 -> skipArmor(reader);
+            case 14 -> skipSongbook(reader);
+            default -> throw new IllegalStateException("Unknown player field " + field);
+        }
+    }
+
+
+    private void skipToolUser(BinaryReader reader) {
+        int last = 0;
+        while (true) {
+            int field = VlqUnsignedCodec.INSTANCE.readInt(reader);
+            if (field == 0) {
+                return;
+            }
+            if (field <= last || field > 8) {
+                throw new IllegalStateException("Unknown tool user field " + field);
+            }
+            last = field;
+            switch (field) {
+                case 1, 2 -> skipNetItem(reader);
+                case 3, 4, 5, 6 -> VlqCodec.INSTANCE.readLong(reader);
+                default -> reader.readBoolean();
+            }
+        }
+    }
+
+
+    private void skipNetItem(BinaryReader reader) {
+        while (true) {
+            int code = reader.readUnsignedByte();
+            if (code == 0) {
+                return;
+            }
+            if (code != 1) {
+                throw new IllegalStateException("Active item state in hand cannot be read without its assets");
+            }
+            StarItemDescriptorCodec.INSTANCE.read(reader);
+        }
+    }
+
+
+    private void skipArmor(BinaryReader reader) {
+        int slots = reader.openProtocolVersion() >= 9 ? 20 : 8;
+        int last = 0;
+        while (true) {
+            int field = VlqUnsignedCodec.INSTANCE.readInt(reader);
+            if (field == 0) {
+                return;
+            }
+            if (field <= last || field > slots) {
+                throw new IllegalStateException("Unknown armor slot " + field);
+            }
+            last = field;
+            StarItemDescriptorCodec.INSTANCE.read(reader);
+        }
+    }
+
+
+    private void skipSongbook(BinaryReader reader) {
+        int last = 0;
+        while (true) {
+            int field = VlqUnsignedCodec.INSTANCE.readInt(reader);
+            if (field == 0) {
+                return;
+            }
+            if (field <= last || field > 5) {
+                throw new IllegalStateException("Unknown songbook field " + field);
+            }
+            last = field;
+            switch (field) {
+                case 1 -> VariantCodec.INSTANCE.read(reader);
+                case 2 -> VlqCodec.INSTANCE.readLong(reader);
+                case 4 -> reader.readBoolean();
+                default -> StarStringCodec.INSTANCE.read(reader);
+            }
+        }
     }
 
     @Override

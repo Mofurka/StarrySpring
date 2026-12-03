@@ -45,6 +45,7 @@ import java.util.concurrent.ConcurrentHashMap;
 @RequiredArgsConstructor
 public class PlayerPositionTracker {
     private static final Map<String, PlayerPosition> playerPositionMap = new ConcurrentHashMap<>();
+    private static final float MAX_GUESSED_JUMP = 200;
     private static final Map<String, String> playerUuids = new ConcurrentHashMap<>();
     private final PlayerManagerApi playerManagerApi;
     private final EntityMessageService entityMessageService;
@@ -164,6 +165,10 @@ public class PlayerPositionTracker {
         return Optional.of(new CelestialWorld(new StarVec3I((int) x, (int) y, (int) z), planet, satellite));
     }
 
+    private static boolean tooFar(Float from, Float to) {
+        return from != null && to != null && Math.abs(to - from) > MAX_GUESSED_JUMP;
+    }
+
     @PacketHandler(value = PacketType.ENTITY_UPDATE, direction = PacketDirection.TO_SERVER)
     public PacketDecision onEntityUpdate(PacketInterceptionContext ctx) {
         PlayerNetState playerNetState = ctx.parsedPayload(PlayerNetState.class);
@@ -178,6 +183,13 @@ public class PlayerPositionTracker {
 
         Float fromX = position.getX();
         Float fromY = position.getY();
+
+        if (Boolean.TRUE.equals(playerNetState.movementGuessed())
+                && (tooFar(fromX, playerNetState.movementController().xPosition()) || tooFar(fromY, playerNetState.movementController().yPosition()))) {
+            log.debug("Ignoring a guessed movement of session {}: ({}, {}) -> ({}, {})", ctx.session().sessionId(), fromX, fromY,
+                    playerNetState.movementController().xPosition(), playerNetState.movementController().yPosition());
+            return PacketDecision.forward();
+        }
 
         if (playerNetState.movementController().xPosition() != null) {
             position.setX(playerNetState.movementController().xPosition());
