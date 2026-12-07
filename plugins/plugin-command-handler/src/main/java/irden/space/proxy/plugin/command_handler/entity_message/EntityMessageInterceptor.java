@@ -70,6 +70,7 @@ public class EntityMessageInterceptor implements DisposableBean {
 
     private void handle(RegisteredEntityMessageHandler handler, EntityMessageContext messageContext, PacketDirection direction) {
         EntityMessageRsponseValue response;
+        var startTime = System.nanoTime();
         try {
             VariantValue result = handler.invoke(messageContext);
             response = new SuccessEntityMessageResponse(result);
@@ -81,6 +82,13 @@ public class EntityMessageInterceptor implements DisposableBean {
         }
 
         respond(messageContext, direction, response);
+        var endTime = System.nanoTime();
+        if (log.isDebugEnabled()) {
+            log.debug(
+                    "EntityMessage '{}' from plugin '{}' completed in {} ms",
+                    messageContext.message(), handler.ownerPluginId(), (endTime - startTime) / 1000000
+            );
+        }
     }
 
     private void respond(EntityMessageContext messageContext, PacketDirection direction, EntityMessageRsponseValue response) {
