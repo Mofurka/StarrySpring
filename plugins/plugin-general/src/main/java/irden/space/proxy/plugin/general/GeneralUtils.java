@@ -4,6 +4,7 @@ import irden.space.proxy.plugin.command_handler.CommandContext;
 import irden.space.proxy.plugin.command_handler.color.Color;
 import irden.space.proxy.plugin.general.permissions.ChatPermissions;
 import irden.space.proxy.plugin.player_manager.api.PlayerManagerApi;
+import irden.space.proxy.plugin.player_manager.events.PlayerConnectedEvent;
 import irden.space.proxy.plugin.player_manager.model.Player;
 import irden.space.proxy.plugin.utils.messages.MessageUtils;
 import irden.space.proxy.protocol.payload.packet.chat.ChatReceive;
@@ -12,6 +13,7 @@ import jakarta.validation.constraints.NotNull;
 import lombok.RequiredArgsConstructor;
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 
@@ -42,10 +44,7 @@ public class GeneralUtils {
             time = time - 1;
         }
         for (int i = time; i > 0; i--) {
-            if (i < 10) {
-                String message = messageUtils.get(code, i);
-                broadcastMessage(message);
-            } else if (i % 10 == 0) {
+            if (i < 10 || i % 10 == 0) {
                 String message = messageUtils.get(code, i);
                 broadcastMessage(message);
             }
@@ -70,38 +69,49 @@ public class GeneralUtils {
     }
 
     public void handleWhoCommand(CommandContext ctx) {
-        List<Player> players = playerManagerApi.onlinePlayers();
         ctx.sender(Player.class).ifPresent(
                 player -> {
-
-                    var size = players.size();
-                    var message = messageUtils.get("chat.who", size);
-
-                    if (size > 0) {
-                        boolean hasInvisibleBypass = player.permissions()
-                                .has(ChatPermissions.INVISIBLE_BYPASS.permission());
-                        String collect = players.stream()
-                                .filter(p ->
-                                        hasInvisibleBypass
-                                                || p.permissions().has(ChatPermissions.JOIN_ANNOUNCE.permission())
-                                )
-                                .sorted(Comparator.comparingInt(Player::clientId))
-                                .map(p -> "[%s] %s".formatted(
-                                        Color.RED.colorString(String.valueOf(p.clientId())),
-                                        Color.colorString(
-                                                p.namePrefix(),
-                                                p.nickname(),
-                                                true
-                                        )
-                                ))
-                                .collect(Collectors.joining(", "));
-
-                        message += System.lineSeparator() + collect;
-                    }
-
+                    String message = prepareOnlineListMessage(player);
 
                     player.sendMessage(message);
                 }
         );
+    }
+
+    public String prepareOnlineListMessage(Player player) {
+        List<Player> players = playerManagerApi.onlinePlayers();
+
+        var size = players.size();
+        var message = messageUtils.get("chat.who", size);
+
+        if (size > 0) {
+            boolean hasInvisibleBypass = player.permissions()
+                    .has(ChatPermissions.INVISIBLE_BYPASS.permission());
+            String collect = players.stream()
+                    .filter(p ->
+                            hasInvisibleBypass
+                                    || p.permissions().has(ChatPermissions.JOIN_ANNOUNCE.permission())
+                    )
+                    .sorted(Comparator.comparingInt(Player::clientId))
+                    .map(p -> "[%s] %s".formatted(
+                            Color.RED.colorString(String.valueOf(p.clientId())),
+                            Color.colorString(
+                                    p.namePrefix(),
+                                    p.nickname(),
+                                    true
+                            )
+                    ))
+                    .collect(Collectors.joining(", "));
+
+            message += System.lineSeparator() + collect;
+        }
+        return message;
+    }
+
+    @EventListener
+    public void notifyConnectedPlayerWithOnlineList(PlayerConnectedEvent event) {
+        Player player = event.player();
+        String message = prepareOnlineListMessage(player);
+        player.sendMessage(message);
     }
 }
