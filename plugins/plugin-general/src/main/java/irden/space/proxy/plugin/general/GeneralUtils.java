@@ -14,6 +14,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.event.EventListener;
+import org.springframework.core.annotation.Order;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 
@@ -109,6 +110,8 @@ public class GeneralUtils {
     }
 
     @EventListener
+    @Async
+    @Order(3)
     public void notifyConnectedPlayerWithOnlineList(PlayerConnectedEvent event) {
         Player player = event.player();
         String message = prepareOnlineListMessage(player);
